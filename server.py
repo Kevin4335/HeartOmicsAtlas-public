@@ -1,20 +1,11 @@
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from _thread import start_new_thread
-from time import sleep, time
+from time import sleep
 import json
 from myBasics import binToBase64
-from mySecrets import hexToStr
 import os
-from queue import Queue
-from R_http import R_call
 from utils import *
-from hashlib import sha256
-from random import randint
-from _thread import start_new_thread
-from datetime import datetime, timezone
 from ai import process_ai_chat
-from mySecrets import hexToStr
-from secrets import token_hex
 
 
 IS_SERVER = False
@@ -102,12 +93,8 @@ class Request(BaseHTTPRequestHandler):
             return self.process_html(path)
         if (path.startswith('/imgs/')):
             return self.process_img(path)
-        if (path.startswith('/api/')):
-            return self.process_api()
         if(path.startswith('/data/')):
             return self.process_data()
-        if(path.startswith('/generated/')):
-            return self.process_generated()
         if (path == '/robots.txt'):
             return self.process_robots_txt()
         if (path == '/sitemap.xml'):
@@ -132,85 +119,6 @@ class Request(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):
         pass
-    
-    def process_generated(self):
-        file_name = self.path[len('/generated/'):]
-        assert('..' not in file_name)
-        file_path = '../docker_data/' + file_name
-        with open(file_path, 'rb') as f:
-            data = f.read()
-        self.send_response(200)
-        self.send_header('Connection', 'keep-alive')
-        self.send_header('Content-Type', 'image/png')
-        self.send_header('Content-Length', len(data))
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.end_headers()
-        self.wfile.write(data)
-        self.wfile.flush()
-        return
-        
-    
-    def process_api(self):
-        path = self.path
-        path = path[5:]
-        data = hexToStr(path)
-        data = json.loads(data)
-        file_name = token_hex(64) + '.pdf'
-        R_file_name = '/root/docker_data/' + file_name
-        py_file_name = '../docker_data/' + file_name
-        success, error = (False, b'')
-        if (data['function'] == 'scrna' and data['type'] == 'ep'):
-            # email here
-            id = 25
-            gene = data['gene']
-            email = data['email']
-            def email_thread():
-                success, error = R_call(id, {'p1': gene, 'p2': R_file_name})
-                png_bytes = pdf_to_png_bytes(py_file_name)
-                py_png_file_name = py_file_name.replace('.pdf', '.png')
-                with open(py_png_file_name, 'wb') as f:
-                    f.write(png_bytes)
-                url = 'http://' + self.headers['Host'] + '/generated/' + file_name.replace('.pdf', '.png')
-                title = 'Result for scRNA-Seq Epithelial cells analysis'
-                content = f'{gene}\n\n{url}'
-                send_email(email, title, content)
-            start_new_thread(email_thread, ())
-            self.send_response(202)
-            self.send_header('Connection', 'keep-alive')
-            self.send_header('Content-Length', 0)
-            self.send_header('Access-Control-Allow-Origin', '*')
-            self.end_headers()
-            self.wfile.write(b'')
-            self.wfile.flush()
-            return
-        if (data['function'] == 'scrna' and data['type'] == 'eecs'):
-            id = 24
-            gene = data['gene']
-            success, error = R_call(id, {'p1': gene, 'p2': R_file_name})
-        if (data['function'] == 'snatac' and data['type'] == 'all'):
-            id = 26
-            gene = data['gene']
-            success, error = R_call(id, {'p1': gene, 'p2': R_file_name})
-        if (data['function'] == 'snatac' and data['type'] == 'ep'):
-            id = 27
-            gene = data['gene']
-            success, error = R_call(id, {'p1': gene, 'p2': R_file_name})
-        response = {}
-        if (success == False):
-            error = binary_to_str(error)
-            response = {'error': error}
-        else:
-            response = {'img': binToBase64(pdf_to_png_bytes(py_file_name))}
-        response = json.dumps(response, ensure_ascii=False)
-        response = response.encode('utf-8')
-        self.send_response(200 if success else 500)
-        self.send_header('Connection', 'keep-alive')
-        self.send_header('Content-Length', len(response))
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.end_headers()
-        self.wfile.write(response)
-        self.wfile.flush()
-        return
     
     def process_data(self):
         path = self.path

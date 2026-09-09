@@ -41,3 +41,4 @@ paper_rag/data/*/*.pkl
 
 test.py
 CLAUDE.md
+.claude/

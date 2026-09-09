@@ -1,350 +1,58 @@
-from typing import Tuple
+"""Utility functions and data loaders for HeartOmicsAtlas."""
+
 import json
-import re
-from mySecrets import hexToStr
-import traceback
+import os
+from pathlib import Path
+from typing import List
+
 import fitz
 
+from mySecrets import hexToStr
 
-__all__ = ['binary_to_str', 'pdf_to_png_bytes' , 'spatial_meta']
+__all__ = ['binary_to_str', 'pdf_to_png_bytes', 'spatial_meta', 'rna_atac_genes', 'st_genes']
+
+# Base directory for data files
+DATA_DIR = Path(__file__).parent / "data"
+
 
 def binary_to_str(data: bytes) -> str:
+    """Convert bytes to string, handling encoding errors gracefully."""
     try:
         return data.decode('utf-8')
-    except:
+    except Exception:
         return str(data)[2:-1]
 
-def pdf_to_png_bytes(pdf_path, dpi=300):
+
+def pdf_to_png_bytes(pdf_path: str, dpi: int = 300) -> bytes:
+    """Convert first page of PDF to PNG bytes."""
     document = fitz.open(pdf_path)
     if document.page_count > 0:
         page = document.load_page(0)
         zoom = dpi / 72
         mat = fitz.Matrix(zoom, zoom)
         pix = page.get_pixmap(matrix=mat)
-        result = pix.tobytes("png")
-        # os.remove(pdf_path)
-        return result
+        return pix.tobytes("png")
+    return b""
 
 
-with open('rna_atac_genes.json') as f:
-    rna_atac_genes = json.load(f)
-
-rna_atac_genes_formatted_to_origin = {}
-
-# def format_gene(name: str) -> str:
-#     if (name == 'TRAV1-1'):
-#         return 'TRAV1-1'
-#     name = name.upper()
-#     name = name.replace('.', '').replace('-', '').replace('/', '').replace(' ', '')
-#     return name
-
-# rna_atac_genes_formatted_to_origin = {format_gene(gene): gene for gene in rna_atac_genes}
-# assert len(rna_atac_genes) == len(rna_atac_genes_formatted_to_origin)
-
-with open('st_genes.json') as f:
-    st_genes = json.load(f)
-
-# st_genes_formatted_to_origin = {format_gene(gene): gene for gene in st_genes}
-# assert len(st_genes) == len(st_genes_formatted_to_origin)
+def _load_json(filename: str) -> list:
+    """Load a JSON file from the data directory."""
+    filepath = DATA_DIR / filename
+    with open(filepath, 'r', encoding='utf-8') as f:
+        return json.load(f)
 
 
-spatial_meta = \
-'''Bisphosphoglyceric Acid
-Lactic Acid
-PS 38:4 (pos)
-PE O-40:0
-PC 34:2
-Cys-Gly
-PS 44:4
-PS O-40:4
-PC O-34:5
-Pyruvic acid
-PS O-40:7
-PA 42:0
-(3−sulfo)Galbeta-Cer(d18:1/18:0(2OH))
-IMP
-PG 42:7
-PA 44:3
-PG 38:4
-PS 44:5
-Cer(d34:1) (pos)
-PI O-30:1
-PC 34:0
-PI O-36:2
-PI O-30:2
-PI O-28:1
-PE 34:0 (pos2)
-Cholesterol Sulfate
-PC 36:1
-Dopa
-Hemin
-Arginine
-PT 36:1
-Glucose (pos)
-ADP
-dIMP
-Heme
-PE 38:1 (pos)
-Alanine
-PE O-38:6
-PG 44:12
-PE O-38:8
-PE 40:7
-PC 38:6
-PC 40:6
-LPA 18:2
-UDP N-acetylglucosamine
-PC 38:4
-(3−sulfo)GalbetaCer(d18:1/16:0(2OH))
-PC 40:8
-PC 36:2
-PE 26:1
-Pantothenic Acid (Vitamin B5)
-LPI 16:0
-PC 38:3
-PC 38:7
-PC 42:9
-PA 42:8
-GMP
-UMP
-LPI 18:1
-PE O-36:4
-AMP
-PC 36:5
-PA 36:3
-LPE O-16:0
-PI 32:1
-PI 38:4
-PI O-36:4
-PI 36:4
-PI 36:3
-PA 36:4
-gamma Glutamylglutamic Acid
-5'-CMP
-PG 38:3
-Eicosapentaenoic Acid (20:5 N-3)
-PI 34:1
-Lactobionic Acid
-PA 34:2 (pos2)
-PE 36:3 (pos)
-PC O-36:5
-PI 36:1
-dTDP
-PS 36:1
-PE 38:4 (pos)
-Acetylcarnitine (pos)
-PC 22:1
-dADP
-PA 40:6 (pos)
-PI 36:2
-PE 38:4 (neg)
-LPC O-18:2
-PC O-40:8
-PE 36:1
-PE O-40:6
-PE 36:4
-LPE 20:5
-PG 34:1
-UDP
-PA 42:10 (pos)
-PC 34:1
-PC 20:1
-PI 36:5
-PS 34:1
-LPE O-18:0
-PC 36:6
-PC 30:0
-PC O-34:1
-PA 42:1 (neg)
-Linoleic Acid
-PE 36:2
-PA 38:5
-LPS O-16:1
-PE 38:5
-Fructose Bisphosphate
-Carnitine
-DG O-36:4
-PE 32.1
-Acetyl phosphate
-PA 34:2 (neg)
-PC 32:4
-PE O-38:4
-Adenine
-LPE 20:4
-PS 40:4
-PS 40:6
-LPA O-20:4
-PC 42:10
-PE 34:1
-PA 38:1
-PI O-38:4
-PS 40:1
-SM(d35:1) (pos)
-PS 38:3
-PC 42:8
-GSH
-PS 42:1
-PE 38:6
-PS 38:4 (neg)
-PA 40:1
-LPE 18:3
-CPA 18:0
-PE 36:3 (neg)
-CPA 18:1 (neg)
-LPE 18:2
-PI 38:6
-PC 32:1
-Guanine
-PA 42:2 (pos)
-PE 34:2
-PC 32:5
-SM(d42:2)
-PE O-40:4
-PG 36:2
-SM(d34:1)
-PA 38:6
-PA 42:3
-CPA 16:0
-Arachidonic Acid
-LPE 22:6
-Docosahexaenoic Acid
-Eicosatrienoic Acid (20:3 N-3)
-LPA 18:0
-Threonine
-Asparagine
-PA 38:4
-LPE 18:1
-LPE 20:0
-PE 34:0 (pos1)
-LPI 18:0
-PA 40:4
-LPE 18:0
-Dityrosine
-PA 36:2
-PC O-38:7
-Ribose 5-Phosphate
-LPA 18:1
-PA 38:2
-LPE 22:4
-Glucose (neg)
-LPA 22:6
-PC O-32:0
-PE 38:1 (neg)
-Glutarylglycine N-Acetylglutamic Acid
-PA 38:3
-PA 34:1
-LPE 16:0
-PS 36:2
-PE 38:2
-LPA 20:4 (neg)
-Docosapentaenoic Acid
-4 Aminobutyric acid (GABA)
-Phosphohexose/Phosphoinositol
-PA 40:5
-Tyr-Tyr
-Cer(d34:1) (neg)
-PE 40:4
-Ascorbic Acid
-LPA 16:0
-N-Acetylneuraminic Acid (Neu5Ac)
-LPC 16:0
-Citric Acid
-LPE 22:5
-SM(d40:1)
-PA 40:6 (neg)
-Aconitic Acid
-Oxoadipic Acid
-Sedoheptulose
-SM(d36:2)
-Stearic Acid
-Adrenic Acid
-Oleic Acid
-SM(d33:1)
-LPE 16:1
-PE 40:5
-Zinc Chloride
-PA 40:2
-N-gamma Glutamylglutamine
-PC 32:0
-DG O-32:2
-O-Phosphoethanolamine
-Taurine
-LPA 20:4 (pos)
-N-Acetylaspartylglutamate (NAAG)
-4-Phosphopantothenate
-5-Oxoproline Pyroglutamate
-PA 34:2 (pos1)
-Copper (I) Chloride
-Aspartic Acid
-PC O-38:4
-PE 34:0 (neg)
-Fumaric Acid
-PE 32:0
-CPA 18.1 (pos)
-N-Acetylaspartic Acid
-LPA 22:4
-PS 26:0
-Gluconolactone(GDL)
-Farnesylpyrophosphate
-Glutamic Acid
-Asn-Met
-PC 32:3
-Glycerylphosphorylethanolamine
-PA O-38:5
-Lactose
-Glutamylhydroxyproline
-LPE 20:1
-Methyluridine Ribothymidine 
-PA 32:0
-3-Phosphoglyceroinositol
-LPE 20:2
-PA 34:0
-Palmitic Acid
-Histidine
-Glutamine
-SM(d36:1)
-Pyrophosphoric Acid
-Malic Acid
-6-Phosphogluconic Acid
-PA 42:2 (neg)
-Sedoheptulose 7-Phosphate
-SM(d35:1) (neg)
-Uric Acid
-PE 38:0
-Hydroxybutyrylcarnitine
-Uridine
-Carnosine
-Palmitoylglycine
-Magnesium Dichloride
-Sulfuric Acid
-SM(d32:1)
-Calcitroate
-Xanthine
-Acetolactate/Glutaric acid
-Phosphoric Acid
-Iron (II) Chloride
-Inosine
-Hydroxypropionylcarnitine
-Iron (III) Chloride
-Glycerophosphocholine
-Succinic Acid
-Threonic Acid
-Hexose Phosphate
-Propionylcarnitine
-Potassium Chloride
-19-Nonanedioate
-Sodium Chloride
-6-Phosphonogluconolactone d-6PGL Dehydrodeoxyphosphogluconate
-Acetylcarnitine (neg)
-Phosphoglycerate
-Calcium Chloride
-PC O-34:3
-Guanosine
-LPI O-20:1
-Erythrose Phosphate
-PS O-36:4
-Glucosamine 6-phosphate'''
+def _load_lines(filename: str) -> List[str]:
+    """Load a text file as a list of lines from the data directory."""
+    filepath = DATA_DIR / filename
+    with open(filepath, 'r', encoding='utf-8') as f:
+        return [line.strip() for line in f if line.strip()]
 
-spatial_meta = spatial_meta.split('\n')
-assert (len(spatial_meta) == 295)
-# print(spatial_meta)
+
+# Load gene lists
+rna_atac_genes: List[str] = _load_json("rna_atac_genes.json")
+st_genes: List[str] = _load_json("st_genes.json")
+
+# Load spatial metabolites list
+spatial_meta: List[str] = _load_lines("spatial_metabolites.txt")
+assert len(spatial_meta) == 295, f"Expected 295 spatial metabolites, got {len(spatial_meta)}"

@@ -105,6 +105,22 @@ For full behavior (gene plots, AI), run the R servers and `python server.py` as 
 
 ---
 
+## Deployment
+
+The production server runs at **128.84.41.80** (Weill Cornell Medicine network).
+
+To restart the web server in production:
+```bash
+./restart_webserver.sh
+```
+
+To restart all R plot servers:
+```bash
+./restart_r_servers.sh
+```
+
+---
+
 ## Contact
 
 **Chen Lab**, Weill Cornell Medicine — [shc2034@med.cornell.edu](mailto:shc2034@med.cornell.edu)

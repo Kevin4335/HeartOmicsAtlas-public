@@ -1,4 +1,3 @@
-from R_http import *
 from utils import *
 from mySecrets import hexToStr
 from openai import OpenAI
