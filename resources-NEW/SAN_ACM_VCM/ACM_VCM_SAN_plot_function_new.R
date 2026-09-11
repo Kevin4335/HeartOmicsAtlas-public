@@ -8,6 +8,10 @@ library(RColorBrewer)
 library(httpuv)
 library(jsonlite)
 
+# Create persistent cache directory (avoids /tmp cleanup issues)
+CACHE_DIR <- "/tmp/r_cache_acm_vcm_san"
+dir.create(CACHE_DIR, showWarnings = FALSE, recursive = TRUE)
+
 #### example genes to list in the search panel
 #### SHOX2, NPPA, MYL7, STMN2
 
@@ -132,8 +136,15 @@ app <- list(
         ))
       }
 
-      png_file <- tempfile(fileext = ".png")
-      acmvcmOmics(gene_name, png_file, subtype)
+      # Use cache directory (persistent, avoids temp cleanup issues)
+      # Ensure cache dir exists (may have been cleaned)
+      dir.create(CACHE_DIR, showWarnings = FALSE, recursive = TRUE)
+      png_file <- file.path(CACHE_DIR, paste0(gene_name, "_", subtype, ".png"))
+      
+      # Generate if not cached
+      if (!file.exists(png_file)) {
+        acmvcmOmics(gene_name, png_file, subtype)
+      }
       png_data <- readBin(png_file, what = "raw", n = file.info(png_file)$size)
 
       return(list(

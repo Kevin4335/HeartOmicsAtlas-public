@@ -9,6 +9,10 @@ library(dplyr)
 library(jsonlite)
 library(httpuv)
 
+# Create persistent cache directory (avoids /tmp cleanup issues)
+CACHE_DIR <- "/tmp/r_cache_multiomics"
+dir.create(CACHE_DIR, showWarnings = FALSE, recursive = TRUE)
+
 #### example genes to list in the search panel
 #### TBX5, NPPA, MYL2, SYN3
 
@@ -102,8 +106,14 @@ app <- list(
         ))
       }
 
-      png_file <- tempfile(fileext = ".png")
-      multiOmics(gene_name, png_file)
+      # Use cache directory (persistent, avoids temp cleanup issues)
+      dir.create(CACHE_DIR, showWarnings = FALSE, recursive = TRUE)
+      png_file <- file.path(CACHE_DIR, paste0(gene_name, ".png"))
+      
+      # Generate if not cached
+      if (!file.exists(png_file)) {
+        multiOmics(gene_name, png_file)
+      }
       png_data <- readBin(png_file, what = "raw", n = file.info(png_file)$size)
 
       return(list(
