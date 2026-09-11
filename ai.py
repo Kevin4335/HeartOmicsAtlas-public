@@ -32,7 +32,7 @@ try:
 except ImportError:
     pass
 
-__all__ = ['process_ai_chat']
+__all__ = ['process_ai_chat', 'process_chat']
 
 PLOT_BACKEND_BASE = os.environ.get("PLOT_BACKEND_BASE", "http://128.84.41.80")
 GLKB_LLM_AGENT_URL = os.environ.get("GLKB_LLM_AGENT_URL", "https://glkb.dcmb.med.umich.edu/api/frontend/llm_agent")
@@ -1095,6 +1095,46 @@ def process_ai_chat(request, path: str):
     request.wfile.write(resp_data)
     request.wfile.flush()
     return
+
+
+def process_chat(history: list) -> Tuple[int, Dict[str, Any]]:
+    """
+    Process AI chat request. Returns (status_code, response_dict).
+    
+    This is the clean interface for FastAPI - no raw HTTP handling.
+    """
+    print('AI chat')
+    
+    # Rate limiting
+    if not within_rate_limit():
+        return (429, {"error": "Rate limit exceeded"})
+    
+    # Validate and trim history
+    MAX_TURNS = 30
+    if isinstance(history, list) and len(history) > MAX_TURNS:
+        history = history[-MAX_TURNS:]
+    
+    MAX_MSG_CHARS = 4000
+    
+    def _trim_msg_content(m):
+        c = m.get("content", "")
+        if isinstance(c, str) and len(c) > MAX_MSG_CHARS:
+            m = dict(m)
+            m["content"] = c[:MAX_MSG_CHARS] + "…[truncated]"
+        return m
+    
+    history = [_trim_msg_content(m) for m in history if isinstance(m, dict)]
+    
+    # Log the request
+    log_queue.put(json.dumps({'history': history}, ensure_ascii=False))
+    
+    # Get AI response
+    success, error_msg, messages = get_gpt_resp(history)
+    
+    if error_msg:
+        return (500, {"error": error_msg})
+    
+    return (200, {"history": history, "messages": messages})
 
 
 # ---------------------------------------------------------------------------

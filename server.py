@@ -1,333 +1,153 @@
-from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-from _thread import start_new_thread
-from time import sleep
-import json
-from myBasics import binToBase64
+"""
+HeartOmicsAtlas FastAPI Server
+
+Serves the React frontend and handles AI chat requests.
+"""
+
+from fastapi import FastAPI, Request, HTTPException
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.middleware.cors import CORSMiddleware
+from pathlib import Path
+from typing import List, Dict, Any
 import os
-from utils import *
-from ai import process_ai_chat
+
+from ai import process_chat
+
+app = FastAPI(title="HeartOmicsAtlas", docs_url=None, redoc_url=None)
+
+# CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Paths
+BASE_DIR = Path(__file__).parent
+FRONTEND_DIST = BASE_DIR / "frontend" / "dist"
+DATA_DIR = BASE_DIR.parent / "data"  # ../data relative to HeartOmics
 
 
-IS_SERVER = False
-IS_SERVER = True
+# ---------------------------------------------------------------------------
+# AI Chat endpoint
+# ---------------------------------------------------------------------------
 
-
-NO_CACHE = 100000001
-CACHE_ALL = 100000002
-
-CACHE_MODE = NO_CACHE
-if (IS_SERVER):
-    CACHE_MODE = CACHE_ALL
-BROWSER_CACHE = False
-if (IS_SERVER):
-    BROWSER_CACHE = True
-
-USE_BUILT = False
-
-# React frontend build (Vite). Server serves from here for /, /index.html, /assets/*, and SPA fallback.
-FRONTEND_DIST = "frontend/dist"
-
-# Legacy assets (css, js, imgs) only needed for /html/*. Omit when dirs missing; React is primary.
-registered = []
-if os.path.isdir('./css'):
-    for f in os.listdir('./css'):
-        if f.endswith('.css'):
-            registered.append(f'/css/{f}')
-_js_dir = './js-build' if USE_BUILT else './js'
-if os.path.isdir(_js_dir):
-    for f in os.listdir(_js_dir):
-        if f.endswith('.js'):
-            registered.append(f'/js/{f}')
-if os.path.isdir('./imgs'):
-    for f in os.listdir('./imgs'):
-        if 'no_embed' in f.lower():
-            continue
-        if f.lower().endswith(('.png', '.jpg', '.jpeg', '.gif')):
-            registered.append(f'/imgs/{f}')
-
-cached_files = {}
-
-
-
-def access_file(path: str, bin: bool):
-    if (CACHE_MODE == CACHE_ALL and path in cached_files):
-        data = cached_files[path]
-    else:
-        with open(path.replace('/js/', '/js-build/') if USE_BUILT else path, 'rb') as f:
-            data = f.read()
-        if (CACHE_MODE == CACHE_ALL):
-            cached_files[path] = data
-    if (bin):
-        return data
-    return data.decode('utf-8')
-
-class Request(BaseHTTPRequestHandler):
-    def do_HEAD(self):
-        try:
-            # simplest: behave like GET but do not write a body
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.end_headers()
-        except Exception:
-            # avoid noisy stack traces on random scanners
-            self.send_error(500)
-
-    def process_robots_txt(self):
-        self.send_response(200)
-        self.send_header("Content-Type", "text/plain")
-        self.end_headers()
-        self.wfile.write(b"User-agent: *\nDisallow:\n")
-
-    def process_sitemap_xml(self):
-        self.send_response(200)
-        self.send_header("Content-Type", "application/xml")
-        self.end_headers()
-        self.wfile.write(b'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>')
-
-    def do_GET(self) -> None:
-        path = self.path.split('?')[0]
-        # React SPA: / and /index.html
-        if path == '/' or path == '/index.html':
-            return self.serve_react_index()
-        if (path.startswith('/html/')):
-            return self.process_html(path)
-        if (path.startswith('/imgs/')):
-            return self.process_img(path)
-        if(path.startswith('/data/')):
-            return self.process_data()
-        if (path == '/robots.txt'):
-            return self.process_robots_txt()
-        if (path == '/sitemap.xml'):
-            return self.process_sitemap_xml()
-        # React static: /assets/*, /vite.svg, /favicon.ico, /heart_logo_1.svg, /heart_logo_1.png
-        if path.startswith('/assets/') or path in ('/vite.svg', '/favicon.ico', '/heart_logo_1.svg', '/heart_logo_1.png'):
-            return self.serve_react_static(path)
-        # SPA fallback for client-side routes: /chat, /spatial, /multiomics, /scrna, etc.
-        return self.serve_react_index()
-
-    def do_POST(self) -> None:
-        path = self.path
-        if (path == '/chat'):
-            return process_ai_chat(self, path)
-        self.send_response(404)
-        self.send_header('Connection', 'keep-alive')
-        self.send_header('Content-Length', 13)
-        self.end_headers()
-        self.wfile.write(b'404 Not Found')
-        self.wfile.flush()
-        return
-
-    def log_message(self, format, *args):
-        pass
+@app.post("/chat")
+async def chat(request: Request):
+    """Handle AI chat requests."""
+    # Size limit
+    content_length = request.headers.get("content-length")
+    if content_length and int(content_length) > 256_000:
+        raise HTTPException(status_code=413, detail="Request too large")
     
-    def process_data(self):
-        path = self.path
-        path = path[6:]
-        assert('..' not in path)
-        data = b''
-        if (path.startswith('st/')):
-            path = path[3:]
-            with open(f'../data/Xenium/Xenium figures/{path}', 'rb') as f:
-                data = f.read()
-        if (path.startswith('sm/')):
-            path = path[3:]
-            with open(f'../data/Spatial Metabolomics/Metaboliteimages/{path}', 'rb') as f:
-                data = f.read()
-        self.send_response(200)
-        self.send_header('Connection', 'keep-alive')
-        self.send_header('Content-Type', 'image/png')
-        self.send_header('Content-Length', len(data))
-        if (BROWSER_CACHE):
-            self.send_header('Cache-Control', 'max-age=300')
-        self.end_headers()
-        self.wfile.write(data)
-        self.wfile.flush()
-        return
-        
-            
-            
+    try:
+        history: List[Dict[str, Any]] = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON")
     
-    def process_img(self, path: str) -> None:
-        if not os.path.isdir('./imgs'):
-            return self.process_404()
-        path = path[6:]
-        assert('..' not in path)
-        assert('no_embed' in path)
-        with open(f'./imgs/{path}', 'rb') as f:
-            data = f.read()
-        self.send_response(200)
-        self.send_header('Connection', 'keep-alive')
-        if (path.endswith('.xls') == False):
-            self.send_header('Content-Type', 'image/png')
-        else:
-            self.send_header('Content-Type', 'application/vnd.ms-excel')
-            name = 'excel.xls'
-            if ('region' in path):
-                name = 'scRNA_region_comparison.xls'
-            if ('goblet' in path):
-                name = 'scRNA_goblet_cells.xls'
-            self.send_header('Content-Disposition', 'attachment; filename="' + name + '"')
-        self.send_header('Content-Length', len(data))
-        if (BROWSER_CACHE):
-            self.send_header('Cache-Control', 'max-age=300')
-        self.end_headers()
-        self.wfile.write(data)
-        self.wfile.flush()
-        return
+    status_code, response_data = process_chat(history)
     
-    def do_OPTIONS(self):
-        self.send_response(200)
-        self.send_header('Connection', 'keep-alive')
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
-        self.send_header('Content-Length', 0)
-        self.end_headers()
-        self.wfile.write(b'')
-        self.wfile.flush()
-        return
-    
-    def process_html(self, path: str) -> None:
-        if not os.path.isdir('./html'):
-            return self.process_404()
-        if (path.find('..') >= 0):
-            return self.process_404(attack=True)
-        # print(path)
-        if ('-' in path):
-            path = path[6:]
-            assert(path.startswith('sm-') and path.endswith('.html'))
-            num = int(path[3:-5])
-            html = access_file('./html/sm-i.html', False)
-            if (IS_SERVER):
-                html = html.replace('<!--$jtc.unique.replacer$', '')
-                html = html.replace('$jtc.unique.replacer$-->', '')
-            for reg in registered:
-                if (html.find(reg) == -1):
-                    continue
-                file = access_file('.' + reg, True)
-                file = binToBase64(file)
-                if (reg.endswith('.css')):
-                    html = html.replace(reg, f'data:text/css;base64,{file}')
-                if (reg.endswith('.js')):
-                    html = html.replace(reg, f'data:application/javascript;base64,{file}')
-                if (reg.endswith('.png')):
-                    html = html.replace(reg, f'data:image/png;base64,{file}')
-                if (reg.endswith('.jpg') or reg.endswith('.jpeg')):
-                    html = html.replace(reg, f'data:image/jpeg;base64,{file}')
-                if (reg.endswith('.gif')):
-                    html = html.replace(reg, f'data:image/gif;base64,{file}')
-            html = html.replace('$sm-img-replacer$', str(num))
-            html = html.encode('utf-8')
-            self.send_response(200)
-            self.send_header('Connection', 'keep-alive')
-            self.send_header('Content-Type', 'text/html')
-            self.send_header('Content-Length', len(html))
-            self.end_headers()
-            self.wfile.write(html)
-            self.wfile.flush()
-            return
-        path = '.' + path
-        try:
-            html = access_file(path, False)
-        except:
-            return self.process_404()
-        if (IS_SERVER):
-            html = html.replace('<!--$jtc.unique.replacer$', '')
-            html = html.replace('$jtc.unique.replacer$-->', '')
-        for reg in registered:
-            if (html.find(reg) == -1):
-                continue
-            file = access_file('.' + reg, True)
-            file = binToBase64(file)
-            if (reg.endswith('.css')):
-                html = html.replace(reg, f'data:text/css;base64,{file}')
-            if (reg.endswith('.js')):
-                html = html.replace(reg, f'data:application/javascript;base64,{file}')
-            if (reg.endswith('.png')):
-                html = html.replace(reg, f'data:image/png;base64,{file}')
-            if (reg.endswith('.jpg') or reg.endswith('.jpeg')):
-                html = html.replace(reg, f'data:image/jpeg;base64,{file}')
-            if (reg.endswith('.gif')):
-                html = html.replace(reg, f'data:image/gif;base64,{file}')
-        html = html.encode('utf-8')
-        self.send_response(200)
-        self.send_header('Connection', 'keep-alive')
-        self.send_header('Content-Type', 'text/html')
-        self.send_header('Content-Length', len(html))
-        if (BROWSER_CACHE):
-            self.send_header('Cache-Control', 'max-age=300')
-        self.end_headers()
-        self.wfile.write(html)
-        self.wfile.flush()
-        return
-    
-    
-    def serve_react_index(self) -> None:
-        """Serve the React SPA index.html. Fall back to /html/home.html if the build is missing."""
-        idx = os.path.join(FRONTEND_DIST, "index.html")
-        if os.path.isfile(idx):
-            with open(idx, "rb") as f:
-                data = f.read()
-            self.send_response(200)
-            self.send_header("Connection", "keep-alive")
-            self.send_header("Content-Type", "text/html")
-            self.send_header("Content-Length", len(data))
-            if BROWSER_CACHE:
-                self.send_header("Cache-Control", "no-cache")
-            self.end_headers()
-            self.wfile.write(data)
-            self.wfile.flush()
-        else:
-            return self.process_404()
-
-    def serve_react_static(self, path: str) -> None:
-        """Serve a static file from frontend/dist. 404 if not found."""
-        rel = path.lstrip("/")
-        if ".." in rel or rel == "":
-            return self.process_404()
-        fp = os.path.join(FRONTEND_DIST, rel)
-        if not os.path.isfile(fp):
-            return self.process_404()
-        ext = os.path.splitext(fp)[1].lower()
-        ct = {
-            ".js": "application/javascript",
-            ".css": "text/css",
-            ".png": "image/png",
-            ".jpg": "image/jpeg",
-            ".jpeg": "image/jpeg",
-            ".gif": "image/gif",
-            ".svg": "image/svg+xml",
-            ".ico": "image/x-icon",
-            ".woff": "font/woff",
-            ".woff2": "font/woff2",
-        }.get(ext, "application/octet-stream")
-        with open(fp, "rb") as f:
-            data = f.read()
-        self.send_response(200)
-        self.send_header("Connection", "keep-alive")
-        self.send_header("Content-Type", ct)
-        self.send_header("Content-Length", len(data))
-        if BROWSER_CACHE:
-            self.send_header("Cache-Control", "max-age=300")
-        self.end_headers()
-        self.wfile.write(data)
-        self.wfile.flush()
-
-    def process_404(self, attack=False) -> None:
-        self.send_response(404)
-        self.send_header('Connection', 'keep-alive')
-        self.send_header('Content-Length', 13)
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.end_headers()
-        self.wfile.write(b'404 Not Found')
-        self.wfile.flush()
-        return
+    return JSONResponse(content=response_data, status_code=status_code)
 
 
-pp = 9037
-if(IS_SERVER):
-    pp = 8000
-server = ThreadingHTTPServer(('0.0.0.0', pp), Request)
-start_new_thread(server.serve_forever, ())
-while True:
-    sleep(10)
+# ---------------------------------------------------------------------------
+# Data endpoints (external image files)
+# ---------------------------------------------------------------------------
+
+@app.get("/data/st/{path:path}")
+async def data_st(path: str):
+    """Serve spatial transcriptomics images."""
+    if ".." in path:
+        raise HTTPException(status_code=400, detail="Invalid path")
+    file_path = DATA_DIR / "Xenium" / "Xenium figures" / path
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(file_path, media_type="image/png")
+
+
+@app.get("/data/sm/{path:path}")
+async def data_sm(path: str):
+    """Serve spatial metabolomics images."""
+    if ".." in path:
+        raise HTTPException(status_code=400, detail="Invalid path")
+    file_path = DATA_DIR / "Spatial Metabolomics" / "Metaboliteimages" / path
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(file_path, media_type="image/png")
+
+
+# ---------------------------------------------------------------------------
+# SEO
+# ---------------------------------------------------------------------------
+
+@app.get("/robots.txt")
+async def robots():
+    return PlainTextResponse("User-agent: *\nDisallow:\n")
+
+
+@app.get("/sitemap.xml")
+async def sitemap():
+    return Response(
+        content='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>',
+        media_type="application/xml"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Static files (React build)
+# ---------------------------------------------------------------------------
+
+# Mount assets directory if it exists
+if (FRONTEND_DIST / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
+
+
+@app.get("/vite.svg")
+@app.get("/favicon.ico")
+@app.get("/heart_logo_1.svg")
+@app.get("/heart_logo_1.png")
+async def static_root_files(request: Request):
+    """Serve root-level static files."""
+    filename = request.url.path.lstrip("/")
+    file_path = FRONTEND_DIST / filename
+    if file_path.is_file():
+        return FileResponse(file_path)
+    raise HTTPException(status_code=404, detail="File not found")
+
+
+# ---------------------------------------------------------------------------
+# SPA fallback - must be last
+# ---------------------------------------------------------------------------
+
+@app.get("/{path:path}")
+async def spa_fallback(path: str):
+    """
+    Serve React SPA. 
+    - If path matches a file in frontend/dist, serve it
+    - Otherwise serve index.html for client-side routing
+    """
+    # Try to serve the exact file first
+    if path:
+        file_path = FRONTEND_DIST / path
+        if file_path.is_file() and ".." not in path:
+            return FileResponse(file_path)
+    
+    # SPA fallback: serve index.html
+    index_path = FRONTEND_DIST / "index.html"
+    if index_path.is_file():
+        return FileResponse(index_path)
+    
+    raise HTTPException(status_code=404, detail="Frontend not built. Run: cd frontend && npm run build")
+
+
+# ---------------------------------------------------------------------------
+# Development runner
+# ---------------------------------------------------------------------------
+
+if __name__ == "__main__":
+    import uvicorn
+    port = int(os.environ.get("PORT", 8000))
+    uvicorn.run(app, host="0.0.0.0", port=port)
