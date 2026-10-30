@@ -817,7 +817,7 @@ def get_gpt_resp(history: list) -> Tuple[bool, str, list]:
             synth_msgs.append({"role": "user", "content": tool_results_for_claude})
 
         synth_resp = client.messages.create(
-            model="claude-sonnet-4-5-20250929",
+            model="claude-sonnet-4-6",
             temperature=0.2,
             messages=synth_msgs,
             max_tokens=3072,
